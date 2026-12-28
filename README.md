@@ -98,6 +98,7 @@ Each notebook generally follows this structure:
 | 9 | Bagging |
 
 `logit_app.py` is a small Streamlit demo of the logistic model from notebook 3.
+The model is trained when the app starts. Its calculations are in `scoring_utils.py`.
 
 ---
 
@@ -117,13 +118,17 @@ streamlit run logit_app.py
 # Demo app with Docker, then open http://localhost:8501
 docker build -t credit-scoring-app .
 docker run --rm -p 8501:8501 credit-scoring-app
+
+# Tests
+pip install -r requirements.txt pytest
+pytest
 ```
 
 ---
 
 ## ⚠️ Known limitations
 
-- **Optimistic test scores.** In notebooks 3 and 4, the test sample is also used
+- **Optimistic test scores.** In notebooks 3, 4 and 5, the test sample is also used
   to choose variables or penalties. The AUC values shown there are not
   independent estimates of performance.
 - **A single split.** Results rely on one 70/30 split (300 test rows). For the
