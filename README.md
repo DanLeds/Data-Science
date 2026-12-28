@@ -83,6 +83,76 @@ Each notebook generally follows this structure:
 
 ---
 
+## 📓 Notebooks
+
+| # | Topic |
+|---|---|
+| 1 | Data preparation and exploration |
+| 2 | Supervised discretisation of continuous variables |
+| 3 | Logistic regression: selection, score grid, thresholds |
+| 4 | Ridge-penalised logistic regression |
+| 5 | Lasso, adaptive lasso, group lasso, elastic net |
+| 6 | PLS logistic regression |
+| 7 | CART decision tree |
+| 8 | Random forest and Extra-Trees |
+| 9 | Bagging |
+
+`logit_app.py` is a small Streamlit demo of the logistic model from notebook 3.
+
+---
+
+## ▶️ Run it
+
+Python 3.12 is recommended.
+
+```bash
+# Notebooks
+pip install -r requirements-notebooks.txt
+jupyter notebook
+
+# Demo app
+pip install -r requirements.txt
+streamlit run logit_app.py
+
+# Demo app with Docker, then open http://localhost:8501
+docker build -t credit-scoring-app .
+docker run --rm -p 8501:8501 credit-scoring-app
+```
+
+---
+
+## ⚠️ Known limitations
+
+- **Optimistic test scores.** In notebooks 3 and 4, the test sample is also used
+  to choose variables or penalties. The AUC values shown there are not
+  independent estimates of performance.
+- **A single split.** Results rely on one 70/30 split (300 test rows). For the
+  logistic model of notebook 3, the test AUC is 0.806 on this split, but 0.776 on
+  average over 200 random splits. Small gaps between models are not meaningful.
+- **Not real default rates.** The sample contains 30% bad credits, which were
+  heavily oversampled. Predicted probabilities only apply to this sample.
+- **Old and imperfect data.** The credits date from 1973 to 1975, and the original
+  coding table contains errors (see below).
+
+This is a learning project. It must not be used for real credit decisions.
+
+---
+
+## 📚 Sources
+
+- **Method.** The notebooks follow the case study of Stéphane Tufféry,
+  *Modélisation prédictive et apprentissage statistique avec R*, Éditions Technip.
+  They adapt its R approach to Python. "The book" and "the author" in the
+  notebooks refer to this work.
+- **Data.** [Statlog (German Credit Data)](https://archive.ics.uci.edu/dataset/144/statlog+german+credit+data),
+  Hans Hofmann, UCI Machine Learning Repository. `german.data` is the original
+  file, `credit.csv` adds column names, and `credit2.csv` is the recoded version.
+- **Coding errors.** Ulrike Grömping, *South German Credit Data: Correcting a
+  Widely Used Data Set*, Report 4/2019, Beuth University of Applied Sciences Berlin.
+  Corrected data: [South German Credit](https://archive.ics.uci.edu/dataset/573/south+german+credit+update).
+
+---
+
 ## 🧭 Positioning
 
 This repository complements **analytics engineering** by focusing on:

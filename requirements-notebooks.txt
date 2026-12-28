@@ -1,0 +1,7 @@
+# Notebooks (includes the app dependencies)
+-r requirements.txt
+jupyter
+requests
+skimpy
+mlxtend
+group-lasso
