@@ -1,152 +1,48 @@
 import streamlit as st
-from streamlit_option_menu import option_menu
 import pandas as pd
-import joblib
-from sklearn.metrics import roc_auc_score, precision_recall_curve, roc_curve, confusion_matrix
-import statsmodels.api as sm
-import statsmodels.formula.api as smf
+from sklearn.metrics import roc_auc_score, precision_recall_curve, roc_curve
 import matplotlib.pyplot as plt
 import seaborn as sns
 import numpy as np
 import plotly.express as px
 import plotly.graph_objs as go
 import plotly.figure_factory as ff
-import hashlib
-import os
 
+from scoring_utils import (
+    COST_THRESHOLD,
+    discretize_age,
+    discretize_duration_credit,
+    fit_logit,
+    load_data,
+    perfect_lift,
+    split_data,
+    threshold_metrics,
+)
 
-# Mappings centralisés pour les transformations de données
-ACCOUNTS_MAPPING = {
-    'A14': 'No account',
-    'A11': 'CC < 0',
-    'A12': 'CC [0-200 euros[',
-    'A13': 'CC > 200 euros'
-}
-
-HISTORY_CREDIT_MAPPING = {
-    'A30': 'Credits in arrears',
-    'A31': 'Credits in arrears',
-    'A32': 'No credits or ongoing without delay',
-    'A33': 'No credits or ongoing without delay',
-    'A34': 'Past credits without delay'
-}
-
-OBJECT_CREDIT_MAPPING = {
-    'A40': 'New car',
-    'A41': 'Used car',
-    'A42': 'Interior',
-    'A43': 'Interior',
-    'A45': 'Interior',
-    'A46': 'Studies-business-Other',
-    'A48': 'Studies-business-Other',
-    'A410': 'Studies-business-Other',
-    'A47': 'Vacations'
-}
-
-SAVINGS_MAPPING = {
-    'A63': 'No savings or > 500 euros',
-    'A64': 'No savings or > 500 euros',
-    'A65': 'No savings or > 500 euros',
-    'A61': '< 500 euros',
-    'A62': '< 500 euros'
-}
-
-EMPLOYMENT_OLD_MAPPING = {
-    'A71': 'Unemployed or < 1 year',
-    'A72': 'Unemployed or < 1 year',
-    'A73': 'E [1-4[ years',
-    'A74': 'E GE A years',
-    'A75': 'E GE A years'
-}
-
-FAMILY_STATUS_MAPPING = {
-    'A91': 'Divorced/separated man',
-    'A92': 'Divorced/separated/married woman',
-    'A93': 'Single/married/widowed man',
-    'A94': 'Single/married/widowed man',
-    'A95': 'Single woman'
-}
-
-
-def validate_model_file(filepath: str) -> bool:
-    """Vérifie l'intégrité du fichier modèle."""
-    if not os.path.exists(filepath):
-        return False
-    expected_hash_file = filepath + '.sha256'
-    if os.path.exists(expected_hash_file):
-        with open(expected_hash_file, 'r') as f:
-            expected_hash = f.read().strip()
-        with open(filepath, 'rb') as f:
-            actual_hash = hashlib.sha256(f.read()).hexdigest()
-        return actual_hash == expected_hash
-    return True
-
-
-@st.cache_resource
-def load_model():
-    """Charge le modèle de prédiction avec cache."""
-    model_path = './logit_model.plk'
-    if not validate_model_file(model_path):
-        st.error("Model file validation failed")
-        return None
-    return joblib.load(model_path)
-
-
-@st.cache_data
-def load_and_transform_data():
-    """Charge et transforme les données avec cache."""
-    credit2 = pd.read_csv('./credit2.csv')
-
-    credit2['accounts'] = credit2['accounts'].replace(ACCOUNTS_MAPPING)
-    credit2['history_credit'] = credit2['history_credit'].replace(HISTORY_CREDIT_MAPPING)
-    credit2['object_credit'] = credit2['object_credit'].replace(OBJECT_CREDIT_MAPPING)
-    credit2['savings'] = credit2['savings'].replace(SAVINGS_MAPPING)
-    credit2['employment_old'] = credit2['employment_old'].replace(EMPLOYMENT_OLD_MAPPING)
-    credit2['family_status'] = credit2['family_status'].replace(FAMILY_STATUS_MAPPING)
-    credit2['guarantees'] = credit2['guarantees'].replace({'A103': 'With guarantor'})
-    credit2.loc[credit2['guarantees'] != 'With guarantor', 'guarantees'] = 'Without guarantor'
-    credit2['property'] = credit2['property'].replace({'A121': 'Real estate', 'A124': 'No assets'})
-    credit2.loc[~credit2['property'].isin(['Real estate', 'No assets']), 'property'] = 'Non-real estate'
-    credit2['other_credits'] = credit2['other_credits'].replace({'A143': 'No external credit'})
-    credit2.loc[credit2['other_credits'] != 'No external credit', 'other_credits'] = 'External credits'
-    credit2['home_status'] = credit2['home_status'].replace({'A152': 'Owner'})
-    credit2.loc[credit2['home_status'] != 'Owner', 'home_status'] = 'Non-owner'
-
-    return credit2
-
-
-@st.cache_data
-def split_data(credit2, test_size=0.3, random_state=42):
-    """Split les données avec cache."""
-    shuffled_data = credit2.sample(frac=1, random_state=random_state)
-    split_point = int(len(shuffled_data) * (1 - test_size))
-    train = shuffled_data.iloc[:split_point].reset_index(drop=True)
-    test = shuffled_data.iloc[split_point:].reset_index(drop=True)
-    return train, test
-
-
-@st.cache_resource
-def train_explanation_model(_train_data):
-    """Entraîne le modèle d'explication avec cache."""
-    formula = 'presence_unpaid ~ accounts + history_credit + duration_credit + age + savings + guarantees + other_credits'
-    return smf.glm(
-        formula=formula,
-        data=_train_data,
-        family=sm.families.Binomial(link=sm.genmod.families.links.Logit())
-    ).fit()
-
-
-# Chargement du modèle
-model = load_model()
-
-
-# Configuration de la page
+# Configuration de la page : doit rester la première commande Streamlit
 st.set_page_config(
     page_title="Scoring Credit App",
     page_icon="$",
     layout="centered",
     initial_sidebar_state="auto",
 )
+
+
+@st.cache_data
+def get_train_test():
+    """Charge et split les données avec cache."""
+    return split_data(load_data())
+
+
+@st.cache_resource
+def get_model():
+    """Entraîne le modèle avec cache."""
+    train_data, _ = get_train_test()
+    return fit_logit(train_data)
+
+
+train, test = get_train_test()
+logit_model = get_model()
 
 if 'selected' not in st.session_state:
     st.session_state.selected = "Home"
@@ -188,20 +84,6 @@ if selected == "Home":
     guarantees = st.selectbox("guarantees", ["", "With guarantor", "Without guarantor"], index=0)
     other_credits = st.selectbox("other_credits", ["", "No external credit", "External credits"], index=0)
 
-    def discretize_duration_credit(value):
-        if value < 15:
-            return "[0.0, 15.0)"
-        elif value <= 36:
-            return "[15.0, 36.0)"
-        else:
-            return "[36.0, inf)"
-
-    def discretize_age(value):
-        if value < 25:
-            return "[0.0, 25.0)"
-        else:
-            return "[25.0, inf)"
-
     duration_credit = discretize_duration_credit(duration_credit_value)
     age = discretize_age(age_value)
 
@@ -215,24 +97,27 @@ if selected == "Home":
         'other_credits': [other_credits]
     })
 
+    default_threshold = "0.50 - both errors cost the same"
+    cost_threshold = f"{COST_THRESHOLD:.2f} - accepting a bad customer costs 5 times more"
+    threshold_choice = st.radio("Decision threshold", [default_threshold, cost_threshold])
+    threshold = 0.5 if threshold_choice == default_threshold else COST_THRESHOLD
+
     if st.button("Predict"):
         if "" in [accounts, history_credit, savings, guarantees, other_credits]:
             st.error("Please fill in all the options before predicting.")
-        elif model is None:
-            st.error("Model could not be loaded. Please contact support.")
         else:
-            prediction = model.predict(input_data)
+            prediction = logit_model.predict(input_data)
             st.write(f"The probability of non-payment is {prediction[0]:.2%}")
 
-            if prediction[0] > 0.5:
+            if prediction[0] >= threshold:
                 st.error("Warning: Customers are at high risk of non-payment.")
             else:
                 st.success("Good: The customer is at low risk of non-payment.")
 
-
-# Chargement des données pour Model Explanation
-credit2 = load_and_transform_data()
-train, test = split_data(credit2)
+            st.caption(
+                "This probability only applies to this sample, where 30% of credits are bad. "
+                "It is not a real default rate."
+            )
 
 
 # Page Model Explanation
@@ -240,7 +125,6 @@ if selected == "Model Explanation":
     st.header("How the Logit model is explained")
     st.subheader("Logit Model Summary")
 
-    logit_model = train_explanation_model(train)
     st.text(logit_model.summary())
 
     null_deviance = -2 * logit_model.llnull
@@ -476,16 +360,17 @@ if selected == "Model Explanation":
     # Lift Curve 2
     st.header("How the logit model is efficient 3")
 
-    rpp_safe = np.where(rpp == 0, 1e-10, rpp)
-    lift = tpr / rpp_safe
+    # Le lift n'est pas défini quand aucun dossier n'est retenu (rpp = 0)
+    rpp_lift = rpp[rpp > 0]
+    lift = tpr[rpp > 0] / rpp_lift
 
     fig = go.Figure()
     fig.add_trace(go.Scatter(
-        x=rpp, y=lift, mode='lines',
+        x=rpp_lift, y=lift, mode='lines',
         name='Lift curve', line=dict(color='blue', width=2)
     ))
     fig.add_trace(go.Scatter(
-        x=[0, prop_positive, 1], y=[0, 1, 1], mode='lines',
+        x=rpp_lift, y=perfect_lift(rpp_lift, prop_positive), mode='lines',
         name='Perfect model', line=dict(color='grey', dash='dash')
     ))
     fig.update_layout(
@@ -528,12 +413,8 @@ if selected == "Model Explanation":
         value=0.5, step=0.01
     )
 
-    precision_value = 1
-    rounded_pr_thresholds = np.round(pr_thresholds, precision_value)
-    rounded_chosen_threshold = np.round(chosen_threshold, precision_value)
-
-    y_pred = (scores_pred >= chosen_threshold).astype(int)
-    cm = confusion_matrix(y_true, y_pred)
+    metrics = threshold_metrics(y_true, scores_pred, chosen_threshold)
+    cm = metrics['confusion_matrix']
 
     fig = ff.create_annotated_heatmap(
         z=cm,
@@ -554,23 +435,25 @@ if selected == "Model Explanation":
     st.plotly_chart(fig)
 
     # Metrics
-    if rounded_chosen_threshold in rounded_pr_thresholds:
-        index = np.where(rounded_pr_thresholds == rounded_chosen_threshold)[0][0]
-        precision_metric = precisions[index]
-        recall_metric = recalls[index]
-        if (precision_metric + recall_metric) > 0:
-            f1_metric = 2 * (precision_metric * recall_metric) / (precision_metric + recall_metric)
-        else:
-            f1_metric = 0.0
+    st.write(f"**Precision:** {metrics['precision'] * 100:.2f}%")
+    st.write(f"**Recall:** {metrics['recall'] * 100:.2f}%")
+    st.write(f"**F1 Score:** {metrics['f1'] * 100:.2f}%")
 
-        st.write(f'**Precision:** {precision_metric * 100:.2f}%')
-        st.write(f'**Recall:** {recall_metric * 100:.2f}%')
-        st.write(f'**F1 Score:** {f1_metric * 100:.2f}%')
-    else:
-        st.write(f"The chosen threshold {rounded_chosen_threshold} does not exist in rounded pr_thresholds.")
-        st.write("**Precision:** N/A")
-        st.write("**Recall:** N/A")
-        st.write("**F1 Score:** N/A")
+    # Cost
+    st.subheader("Cost of the decision")
+    st.write(
+        "The dataset documentation gives a cost of 5 for accepting a bad customer "
+        "and 1 for refusing a good one. "
+        f"The matching threshold is 1/6 ({COST_THRESHOLD:.2f}), not 0.5."
+    )
+    st.table(pd.DataFrame({
+        'Threshold': [f"{t:.2f}" for t in (0.5, COST_THRESHOLD, chosen_threshold)],
+        'Choice': ['Default', 'Cost-based', 'Selected above'],
+        'Total cost on the test sample': [
+            threshold_metrics(y_true, scores_pred, t)['cost']
+            for t in (0.5, COST_THRESHOLD, chosen_threshold)
+        ],
+    }))
 
 
 # Page Contact

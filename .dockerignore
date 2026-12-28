@@ -2,7 +2,7 @@
 *
 !requirements.txt
 !logit_app.py
-!logit_model.plk
+!scoring_utils.py
 !credit2.csv
 !.streamlit/
 .streamlit/secrets.toml
