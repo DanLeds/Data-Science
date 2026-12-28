@@ -1,0 +1,8 @@
+# Everything is excluded by default: only what the app needs is sent to the image
+*
+!requirements.txt
+!logit_app.py
+!logit_model.plk
+!credit2.csv
+!.streamlit/
+.streamlit/secrets.toml
